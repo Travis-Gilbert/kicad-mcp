@@ -4,9 +4,14 @@ from pathlib import Path
 import pytest
 
 
+def _kikit_available() -> bool:
+    """Both the CLI and pcbnew are needed for kikit to actually run."""
+    return shutil.which("kikit") is not None
+
+
 def test_panelize_produces_output(sample_board_path, tmp_path):
     pytest.importorskip("pcbnew")
-    if shutil.which("kikit") is None:
+    if not _kikit_available():
         pytest.skip("kikit not installed")
     from src.tools.kikit_ops import kikit_panelize
 
@@ -17,7 +22,8 @@ def test_panelize_produces_output(sample_board_path, tmp_path):
 
 
 def test_present_smoke(sample_board_path, tmp_path):
-    if shutil.which("kikit") is None:
+    pytest.importorskip("pcbnew")
+    if not _kikit_available():
         pytest.skip("kikit not installed")
     from src.tools.kikit_ops import kikit_present
 
@@ -26,7 +32,8 @@ def test_present_smoke(sample_board_path, tmp_path):
 
 
 def test_jlc_export(sample_board_path, tmp_path):
-    if shutil.which("kikit") is None:
+    pytest.importorskip("pcbnew")
+    if not _kikit_available():
         pytest.skip("kikit not installed")
     from src.tools.kikit_ops import kikit_jlc_export
 
