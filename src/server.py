@@ -12,7 +12,7 @@ async def health(_request):
 
 
 # Tool imports register via decorators
-from src.tools import kicad_ops  # noqa: E402,F401
+from src.tools import kicad_ops, checks  # noqa: E402,F401
 
 app = Starlette(
     routes=[
