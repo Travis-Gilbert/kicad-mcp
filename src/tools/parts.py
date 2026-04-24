@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from src.server import mcp
-from src.lib.octopart import NexarClient
+from src.lib.octopart import get_client
 
 PARTS_QUERY = """
 query Search($q: String!, $limit: Int!) {
@@ -57,8 +57,7 @@ class PartsSearchResult(BaseModel):
 @mcp.tool()
 def parts_search(query: str, limit: int = 10) -> PartsSearchResult:
     """Search parts by description or MPN via Nexar."""
-    client = NexarClient()
-    data = client.query(PARTS_QUERY, {"q": query, "limit": limit})
+    data = get_client().query(PARTS_QUERY, {"q": query, "limit": limit})
     hits = []
     for r in data["supSearch"]["results"] or []:
         p = r["part"]
@@ -87,8 +86,7 @@ class StockResult(BaseModel):
 @mcp.tool()
 def parts_check_stock(mpn: str, distributors: list[str] | None = None) -> StockResult:
     """Check stock across distributors (optionally filtered)."""
-    client = NexarClient()
-    data = client.query(STOCK_QUERY, {"mpn": mpn})
+    data = get_client().query(STOCK_QUERY, {"mpn": mpn})
     results = data["supSearchMpn"]["results"] or []
     stock = []
     if results:
@@ -122,7 +120,7 @@ class BomCostResult(BaseModel):
 @mcp.tool()
 def parts_bom_cost(bom: list[dict], quantities: int = 1) -> BomCostResult:
     """bom: list of {mpn, qty_per_board}. Returns cost at `quantities` boards."""
-    client = NexarClient()
+    client = get_client()
     lines = []
     total = 0.0
     for item in bom:

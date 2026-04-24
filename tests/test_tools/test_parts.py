@@ -1,6 +1,17 @@
 import os
 from unittest.mock import patch
 
+import pytest
+
+from src.lib import octopart
+
+
+@pytest.fixture(autouse=True)
+def _reset_nexar_singleton():
+    octopart.reset_client_for_testing()
+    yield
+    octopart.reset_client_for_testing()
+
 
 def test_parts_search_mock():
     mock_data = {

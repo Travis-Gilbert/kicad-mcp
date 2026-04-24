@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from pydantic import BaseModel
 
 from src.server import mcp
+
+SurfaceFinish = Literal["HASL", "ENIG", "OSP", "LeadFree_HASL"]
 
 
 class QuoteResult(BaseModel):
@@ -25,18 +28,18 @@ def order_jlcpcb_quote(
     quantity: int = 5,
     layers: int = 2,
     thickness_mm: float = 1.6,
-    surface_finish: str = "HASL",
+    surface_finish: SurfaceFinish = "HASL",
 ) -> QuoteResult:
     """Request a JLCPCB quote. Live if JLCPCB_API_KEY set; heuristic fallback otherwise."""
     path = Path(gerber_zip)
-    if not path.exists():
-        raise FileNotFoundError(gerber_zip)
+    # stat() will raise FileNotFoundError directly; no pre-check.
+    size_source = path.stat()
     options = {
         "layers": layers,
         "thickness_mm": thickness_mm,
         "surface_finish": surface_finish,
     }
-    size_mb = path.stat().st_size / 1_000_000
+    size_mb = size_source.st_size / 1_000_000
     api_key = os.getenv("JLCPCB_API_KEY")
     if api_key:
         resp = httpx.post(
@@ -79,11 +82,10 @@ def order_jlcpcb_submit(
 ) -> SubmitResult:
     """Submit a JLCPCB order. Dry-run by default; set confirm=True to submit for real."""
     path = Path(gerber_zip)
-    if not path.exists():
-        raise FileNotFoundError(gerber_zip)
+    stat = path.stat()  # raises FileNotFoundError if missing
     payload = {
         "gerber_zip": str(path),
-        "size_bytes": path.stat().st_size,
+        "size_bytes": stat.st_size,
         "options": options,
         "ship_to": address,
     }

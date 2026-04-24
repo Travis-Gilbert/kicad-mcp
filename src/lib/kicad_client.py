@@ -11,32 +11,48 @@ import json
 import math
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Literal
 
 from src.lib import sexpr
 
 
-def _import_pcbnew():
-    import pcbnew
+def _kicad_cli(
+    *args: str, timeout: int = 60, check: bool = True
+) -> subprocess.CompletedProcess:
+    """Run `kicad-cli` with uniform error surface. Captures stdout/stderr.
 
-    return pcbnew
+    Failures include stderr in the CalledProcessError so callers see the
+    actual kicad error text rather than an opaque exit code.
+    """
+    try:
+        return subprocess.run(
+            ["kicad-cli", *args], check=check, capture_output=True, timeout=timeout
+        )
+    except subprocess.CalledProcessError as exc:
+        stderr = exc.stderr.decode(errors="replace") if exc.stderr else ""
+        raise subprocess.CalledProcessError(
+            exc.returncode, exc.cmd, output=exc.output, stderr=stderr.encode()
+        ) from exc
 
 
 def read_board(path: str) -> dict:
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"Board not found: {path}")
-    pcbnew = _import_pcbnew()
+    import pcbnew
+
     board = pcbnew.LoadBoard(str(p))
-    components = list(board.GetFootprints())
-    nets = list(board.GetNetsByNetcode().values())
-    layers = [board.GetLayerName(i) for i in range(board.GetCopperLayerCount())]
-    stackup = [{"name": n, "index": i} for i, n in enumerate(layers)]
+    component_count = sum(1 for _ in board.GetFootprints())
+    net_count = len(board.GetNetsByNetcode())
+    layer_count = board.GetCopperLayerCount()
+    stackup = [{"name": board.GetLayerName(i), "index": i} for i in range(layer_count)]
     return {
         "path": str(p),
-        "component_count": len(components),
-        "net_count": len(nets),
-        "layer_count": board.GetCopperLayerCount(),
+        "component_count": component_count,
+        "net_count": net_count,
+        "layer_count": layer_count,
         "stackup": stackup,
     }
 
@@ -50,33 +66,23 @@ def read_schematic(path: str) -> dict:
     sheets = sexpr.find_all(tree, "sheet")
     with tempfile.TemporaryDirectory() as td:
         netlist_path = Path(td) / "out.net"
-        subprocess.run(
-            [
-                "kicad-cli",
-                "sch",
-                "export",
-                "netlist",
-                "--output",
-                str(netlist_path),
-                str(p),
-            ],
-            check=True,
-            capture_output=True,
-            timeout=60,
-        )
-        netlist = netlist_path.read_text()
+        _kicad_cli("sch", "export", "netlist", "--output", str(netlist_path), str(p))
+        # Preview only; netlists can be multi-MB on large boards.
+        with netlist_path.open() as f:
+            netlist_preview = f.read(2000)
     return {
         "path": str(p),
         "component_count": len(symbols),
         "sheet_count": len(sheets),
-        "netlist_preview": netlist[:2000],
+        "netlist_preview": netlist_preview,
     }
 
 
 def place_component(
     board_path: str, ref: str, x: float, y: float, rotation: float, layer: str
 ) -> dict:
-    pcbnew = _import_pcbnew()
+    import pcbnew
+
     board = pcbnew.LoadBoard(board_path)
     fp = board.FindFootprintByReference(ref)
     if fp is None:
@@ -100,67 +106,54 @@ def place_component(
 
 def export_gerbers(board_path: str, output_dir: str) -> dict:
     Path(output_dir).mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["kicad-cli", "pcb", "export", "gerbers", "--output", output_dir, board_path],
-        check=True,
-        capture_output=True,
-        timeout=120,
-    )
-    subprocess.run(
-        ["kicad-cli", "pcb", "export", "drill", "--output", output_dir, board_path],
-        check=True,
-        capture_output=True,
-        timeout=60,
-    )
+    # Gerbers and drill are independent kicad-cli invocations; run them in parallel.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pool.submit(
+            _kicad_cli,
+            "pcb",
+            "export",
+            "gerbers",
+            "--output",
+            output_dir,
+            board_path,
+            timeout=120,
+        ).result()
+        pool.submit(
+            _kicad_cli,
+            "pcb",
+            "export",
+            "drill",
+            "--output",
+            output_dir,
+            board_path,
+            timeout=60,
+        ).result()
     files = sorted(str(p) for p in Path(output_dir).iterdir())
     return {"output_dir": output_dir, "files": files}
 
 
-def export_bom(schematic_path: str, fmt: str = "csv") -> dict:
-    if fmt not in ("csv", "jlc"):
-        raise ValueError(f"Unsupported format: {fmt}")
+def export_bom(schematic_path: str, fmt: Literal["csv", "jlc"] = "csv") -> dict:
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "bom.csv"
-        subprocess.run(
-            [
-                "kicad-cli",
-                "sch",
-                "export",
-                "bom",
-                "--output",
-                str(out),
-                schematic_path,
-            ],
-            check=True,
-            capture_output=True,
-            timeout=60,
-        )
+        _kicad_cli("sch", "export", "bom", "--output", str(out), schematic_path)
         lines = out.read_text().splitlines()
-    if fmt == "jlc":
-        return {"format": "jlc", "lines": lines}
-    return {"format": "csv", "lines": lines}
+    return {"format": fmt, "lines": lines}
 
 
 def export_pick_and_place(board_path: str, output_dir: str) -> dict:
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     out = Path(output_dir) / "positions.csv"
-    subprocess.run(
-        [
-            "kicad-cli",
-            "pcb",
-            "export",
-            "pos",
-            "--format",
-            "csv",
-            "--units",
-            "mm",
-            "--output",
-            str(out),
-            board_path,
-        ],
-        check=True,
-        capture_output=True,
-        timeout=60,
+    _kicad_cli(
+        "pcb",
+        "export",
+        "pos",
+        "--format",
+        "csv",
+        "--units",
+        "mm",
+        "--output",
+        str(out),
+        board_path,
     )
     return {
         "output_path": str(out),
@@ -171,19 +164,23 @@ def export_pick_and_place(board_path: str, output_dir: str) -> dict:
 def run_drc(board_path: str, rules_file: str | None = None) -> dict:
     with tempfile.TemporaryDirectory() as td:
         report = Path(td) / "drc.json"
-        cmd = [
-            "kicad-cli",
+        args: list[str] = [
             "pcb",
             "drc",
             "--format",
             "json",
             "--output",
             str(report),
-            board_path,
         ]
         if rules_file:
-            cmd += ["--schematic-parity", "--severity-all"]
-        subprocess.run(cmd, check=False, capture_output=True, timeout=120)
+            # kicad-cli takes a DRC rules file via --rules; fall back to strict if missing.
+            rules_path = Path(rules_file)
+            if rules_path.exists():
+                args += ["--rules", str(rules_path)]
+            else:
+                args += ["--schematic-parity", "--severity-all"]
+        args.append(board_path)
+        _kicad_cli(*args, timeout=120, check=False)
         raw = json.loads(report.read_text()) if report.exists() else {"violations": []}
     violations = []
     for v in raw.get("violations", []):
@@ -209,20 +206,16 @@ def run_drc(board_path: str, rules_file: str | None = None) -> dict:
 def run_erc(schematic_path: str) -> dict:
     with tempfile.TemporaryDirectory() as td:
         report = Path(td) / "erc.json"
-        subprocess.run(
-            [
-                "kicad-cli",
-                "sch",
-                "erc",
-                "--format",
-                "json",
-                "--output",
-                str(report),
-                schematic_path,
-            ],
-            check=False,
-            capture_output=True,
+        _kicad_cli(
+            "sch",
+            "erc",
+            "--format",
+            "json",
+            "--output",
+            str(report),
+            schematic_path,
             timeout=90,
+            check=False,
         )
         raw = json.loads(report.read_text()) if report.exists() else {"violations": []}
     return {
@@ -234,7 +227,8 @@ def run_erc(schematic_path: str) -> dict:
 
 def compute_impedance(board_path: str, net_name: str) -> dict:
     """Rough microstrip Zo estimate. Refined by sub-project 2 Theorem."""
-    pcbnew = _import_pcbnew()
+    import pcbnew
+
     board = pcbnew.LoadBoard(board_path)
     net = board.FindNet(net_name)
     if net is None:
@@ -255,3 +249,56 @@ def compute_impedance(board_path: str, net_name: str) -> dict:
         "assumed_dielectric_h_mm": h_mm,
         "assumed_er": er,
     }
+
+
+def find_decoupling_issues(board_path: str, radius_mm: float = 3.0) -> list[dict]:
+    """For each IC, count decoupling caps within radius_mm of its power pins.
+
+    Returns list of {ref, power_pin_count, cap_count_nearby, severity}.
+    Severity: 'ok' if caps >= expected, 'warning' if >=1, 'error' otherwise.
+    """
+    import pcbnew
+
+    board = pcbnew.LoadBoard(board_path)
+    footprints = list(board.GetFootprints())
+    radius_nm_sq = (radius_mm * 1_000_000) ** 2
+    findings = []
+    for fp in footprints:
+        ref = fp.GetReference()
+        if not ref.startswith("U"):
+            continue
+        power_pins = [
+            p
+            for p in fp.Pads()
+            if any(
+                k in (p.GetNetname() or "").upper()
+                for k in ("VCC", "VDD", "3V3", "5V", "PWR")
+            )
+        ]
+        if not power_pins:
+            continue
+        fp_pos = fp.GetPosition()
+        caps_nearby = 0
+        for other in footprints:
+            if not other.GetReference().startswith("C"):
+                continue
+            op = other.GetPosition()
+            dist_sq = (fp_pos.x - op.x) ** 2 + (fp_pos.y - op.y) ** 2
+            if dist_sq <= radius_nm_sq:
+                caps_nearby += 1
+        expected = max(1, len(power_pins) // 2)
+        if caps_nearby >= expected:
+            severity = "ok"
+        elif caps_nearby >= 1:
+            severity = "warning"
+        else:
+            severity = "error"
+        findings.append(
+            {
+                "ref": ref,
+                "power_pin_count": len(power_pins),
+                "cap_count_nearby": caps_nearby,
+                "severity": severity,
+            }
+        )
+    return findings

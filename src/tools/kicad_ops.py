@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -77,7 +78,9 @@ class BomResult(BaseModel):
 
 
 @mcp.tool()
-def kicad_export_bom(schematic_path: str, format: str = "csv") -> BomResult:
+def kicad_export_bom(
+    schematic_path: str, format: Literal["csv", "jlc"] = "csv"
+) -> BomResult:
     """Export BOM from schematic. format=csv or jlc."""
     data = kicad_client.export_bom(schematic_path, format)
     return BomResult(format=data["format"], lines=data["lines"])

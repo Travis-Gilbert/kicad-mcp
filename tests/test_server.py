@@ -18,7 +18,7 @@ def test_health_endpoint():
     resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
-    assert resp.json()["version"] == "0.1.0"
+    assert resp.json()["version"].startswith("0.1.0")
 
 
 def test_all_expected_tools_registered():

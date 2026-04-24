@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -12,6 +13,8 @@ from src.server import mcp
 
 FREEROUTING_JAR = "/opt/freerouting/freerouting-executable.jar"
 BACKPLANE_THRESHOLD_MB = 30
+
+GpuClass = Literal["H100-80GB", "B200"]
 
 
 class FreeroutingResult(BaseModel):
@@ -51,7 +54,7 @@ def route_freerouting(board_path: str, passes: int = 20) -> FreeroutingResult:
 
 class OrthoRouteResult(BaseModel):
     output_path: str
-    gpu_class: str
+    gpu_class: GpuClass
     duration_seconds: float | None = None
 
 
@@ -65,16 +68,19 @@ def route_ortho(
     confirm_large_job=True and escalate to B200.
     """
     src = Path(board_path)
-    if not src.exists():
-        raise FileNotFoundError(board_path)
-    size_mb = src.stat().st_size / 1_000_000
+    try:
+        size_mb = src.stat().st_size / 1_000_000
+    except FileNotFoundError:
+        raise
     is_backplane = size_mb >= BACKPLANE_THRESHOLD_MB
     if is_backplane and not confirm_large_job:
         raise RuntimeError(
-            f"Board is {size_mb:.1f} MB (backplane-class). "
+            f"Board is {size_mb:.1f} MB (backplane-class, threshold={BACKPLANE_THRESHOLD_MB} MB). "
             f"Pass confirm_large_job=True to run on B200."
         )
-    gpu_class = "B200" if is_backplane else os.getenv("MODAL_ORTHO_GPU", "H100-80GB")
+    gpu_class: GpuClass = (
+        "B200" if is_backplane else os.getenv("MODAL_ORTHO_GPU", "H100-80GB")  # type: ignore[assignment]
+    )
     try:
         import modal  # noqa: F401
     except ImportError:

@@ -32,7 +32,12 @@ class NexarClient:
             },
             timeout=15,
         )
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise RuntimeError(
+                f"Nexar token request failed ({resp.status_code}): {resp.text[:200]}"
+            ) from exc
         body = resp.json()
         self._token = body["access_token"]
         self._token_expiry = time.time() + body["expires_in"]
@@ -46,8 +51,30 @@ class NexarClient:
             headers=headers,
             timeout=30,
         )
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise RuntimeError(
+                f"Nexar query failed ({resp.status_code}): {resp.text[:200]}"
+            ) from exc
         body = resp.json()
         if "errors" in body:
             raise RuntimeError(f"Nexar error: {body['errors']}")
         return body["data"]
+
+
+_singleton: NexarClient | None = None
+
+
+def get_client() -> NexarClient:
+    """Module-level singleton. Token cache only survives if we reuse the client."""
+    global _singleton
+    if _singleton is None:
+        _singleton = NexarClient()
+    return _singleton
+
+
+def reset_client_for_testing() -> None:
+    """Drop the cached singleton; test harnesses call this after mutating env."""
+    global _singleton
+    _singleton = None
