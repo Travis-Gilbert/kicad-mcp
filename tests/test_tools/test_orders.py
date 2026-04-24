@@ -18,9 +18,7 @@ def test_submit_dry_run_default(tmp_path):
     zf.write_bytes(b"x" * 1000)
     from src.tools.orders import order_jlcpcb_submit
 
-    res = order_jlcpcb_submit(
-        str(zf), {"layers": 2}, {"name": "T", "line1": "1 Main"}
-    )
+    res = order_jlcpcb_submit(str(zf), {"layers": 2}, {"name": "T", "line1": "1 Main"})
     assert res.mode == "dry-run"
     assert res.order_id is None
 

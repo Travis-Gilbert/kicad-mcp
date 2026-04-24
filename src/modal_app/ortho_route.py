@@ -3,6 +3,7 @@
 This file deploys as its own Modal app. Do NOT import Django or any
 large scientific stack here; keep the image minimal.
 """
+
 from __future__ import annotations
 
 import os

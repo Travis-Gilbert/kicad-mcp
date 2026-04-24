@@ -1,4 +1,5 @@
 """KiCad file ops. Every tool routes through `src.lib.kicad_client`."""
+
 from __future__ import annotations
 
 import base64
@@ -55,9 +56,7 @@ def kicad_place_component(
 ) -> PlaceResult:
     """Move a footprint to (x_mm, y_mm) on `layer`."""
     return PlaceResult(
-        **kicad_client.place_component(
-            board_path, ref, x_mm, y_mm, rotation_deg, layer
-        )
+        **kicad_client.place_component(board_path, ref, x_mm, y_mm, rotation_deg, layer)
     )
 
 

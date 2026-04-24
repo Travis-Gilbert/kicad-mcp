@@ -1,4 +1,5 @@
 """Autorouting tools: Freerouting CPU fallback + OrthoRoute GPU on Modal."""
+
 from __future__ import annotations
 
 import os

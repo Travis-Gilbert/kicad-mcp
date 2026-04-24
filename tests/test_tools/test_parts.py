@@ -17,10 +17,9 @@ def test_parts_search_mock():
             ]
         }
     }
-    with patch(
-        "src.lib.octopart.NexarClient.query", return_value=mock_data
-    ), patch.dict(
-        os.environ, {"NEXAR_CLIENT_ID": "x", "NEXAR_CLIENT_SECRET": "y"}
+    with (
+        patch("src.lib.octopart.NexarClient.query", return_value=mock_data),
+        patch.dict(os.environ, {"NEXAR_CLIENT_ID": "x", "NEXAR_CLIENT_SECRET": "y"}),
     ):
         from src.tools.parts import parts_search
 
@@ -49,10 +48,9 @@ def test_stock_filter():
             ]
         }
     }
-    with patch(
-        "src.lib.octopart.NexarClient.query", return_value=mock
-    ), patch.dict(
-        os.environ, {"NEXAR_CLIENT_ID": "x", "NEXAR_CLIENT_SECRET": "y"}
+    with (
+        patch("src.lib.octopart.NexarClient.query", return_value=mock),
+        patch.dict(os.environ, {"NEXAR_CLIENT_ID": "x", "NEXAR_CLIENT_SECRET": "y"}),
     ):
         from src.tools.parts import parts_check_stock
 
@@ -87,10 +85,9 @@ def test_bom_cost_sums():
             ]
         }
     }
-    with patch(
-        "src.lib.octopart.NexarClient.query", return_value=mock
-    ), patch.dict(
-        os.environ, {"NEXAR_CLIENT_ID": "x", "NEXAR_CLIENT_SECRET": "y"}
+    with (
+        patch("src.lib.octopart.NexarClient.query", return_value=mock),
+        patch.dict(os.environ, {"NEXAR_CLIENT_ID": "x", "NEXAR_CLIENT_SECRET": "y"}),
     ):
         from src.tools.parts import parts_bom_cost
 

@@ -4,6 +4,7 @@ All tool modules import from this facade. Never `import pcbnew` directly
 from tool modules; routing SWIG calls through here lets the 11.0 migration
 swap SWIG for IPC without touching any tool file.
 """
+
 from __future__ import annotations
 
 import json

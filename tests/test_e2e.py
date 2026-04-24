@@ -7,6 +7,7 @@ Covers the Definition of Done:
 The infrastructure-dependent pieces (pcbnew, kicad-cli, kikit) skip
 cleanly when not available; test documents the wiring either way.
 """
+
 import shutil
 
 import pytest

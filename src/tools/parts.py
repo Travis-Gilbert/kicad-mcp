@@ -1,4 +1,5 @@
 """Parts sourcing tools via Nexar GraphQL."""
+
 from __future__ import annotations
 
 from pydantic import BaseModel
@@ -84,9 +85,7 @@ class StockResult(BaseModel):
 
 
 @mcp.tool()
-def parts_check_stock(
-    mpn: str, distributors: list[str] | None = None
-) -> StockResult:
+def parts_check_stock(mpn: str, distributors: list[str] | None = None) -> StockResult:
     """Check stock across distributors (optionally filtered)."""
     client = NexarClient()
     data = client.query(STOCK_QUERY, {"mpn": mpn})

@@ -1,6 +1,7 @@
 """Helpers that don't require Theseus intelligence: rule-based decoupling review
 and constraint-solver pin assignment.
 """
+
 from __future__ import annotations
 
 from pydantic import BaseModel
@@ -96,9 +97,7 @@ RP2040_PIN_MAP = {
 
 
 @mcp.tool()
-def suggest_pin_assignment(
-    mcu_part: str, requirements: list[str]
-) -> PinSuggestion:
+def suggest_pin_assignment(mcu_part: str, requirements: list[str]) -> PinSuggestion:
     """Assign required peripherals to MCU pins.
 
     requirements: list of function names like 'uart_tx', 'i2c0_sda'.
